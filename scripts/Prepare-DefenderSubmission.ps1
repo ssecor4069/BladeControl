@@ -125,7 +125,7 @@ try {
     if (Test-Path $sumsFile) { Copy-Item -Path $sumsFile -Destination $stageDir -Force }
 
     $infoLines = @(
-        "BladeControl v$Version — Microsoft Defender Security Intelligence Pre-Submission Package"
+        "BladeControl v$Version - Microsoft Defender Security Intelligence Pre-Submission Package"
         "========================================================================================"
         "Submission URL : https://www.microsoft.com/en-us/wdsi/filesubmission"
         "Submitter Role : Software developer"

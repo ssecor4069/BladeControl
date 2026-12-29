@@ -60,7 +60,7 @@ try {
     if (Test-Path $stage) { Remove-Item -Path $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# 3. Generate public SHA256SUMS.txt (strictly public end-user files — NO dev .cer or scripts!)
+# 3. Generate public SHA256SUMS.txt (strictly public end-user files - NO dev .cer or scripts!)
 $publicFiles = @($relMsi, $portableZip, $relSetup)
 $sumLines = @()
 foreach ($pf in $publicFiles) {
@@ -84,7 +84,7 @@ $manifestObj = [ordered]@{
     downloadUrl  = $msiUrl
     sha256       = $msiHash
     sizeBytes    = (Get-Item $relMsi).Length
-    releaseNotes = "BladeControl v$Version — 41-model Razer laptop auto-detection, hardware-adaptive UI, live VSSrv.exe THX/Windows Spatial Audio studio, and standard x64 MSI installer."
+    releaseNotes = "BladeControl v$Version - 41-model Razer laptop auto-detection, hardware-adaptive UI, live VSSrv.exe THX/Windows Spatial Audio studio, and standard x64 MSI installer."
 }
 $manifestPath = Join-Path $relDir 'update-manifest.json'
 ($manifestObj | ConvertTo-Json -Depth 4) | Set-Content -Path $manifestPath -Encoding UTF8

@@ -141,7 +141,7 @@ try {
     # Feature
     Invoke-MsiSql "INSERT INTO ``Feature`` (``Feature``, ``Feature_Parent``, ``Title``, ``Description``, ``Display``, ``Level``, ``Directory_``, ``Attributes``) VALUES ('MainFeature', NULL, 'BladeControl', 'BladeControl Hardware Control Suite and shortcuts', 1, 1, 'INSTALLDIR', 0)"
 
-    # Components (260 = 256 [64-bit] + 4 [RegistryKeyPath] — ICE38/ICE43 clean for per-user installs)
+    # Components (260 = 256 [64-bit] + 4 [RegistryKeyPath] - ICE38/ICE43 clean for per-user installs)
     Invoke-MsiSql "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``Condition``, ``KeyPath``) VALUES ('CmpAppExe', '{D1A10001-7A3D-4F29-8E91-9A01C7B24D55}', 'INSTALLDIR', 260, NULL, 'RegAppInstalled')"
     Invoke-MsiSql "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``Condition``, ``KeyPath``) VALUES ('CmpStartMenu', '{D1A10002-7A3D-4F29-8E91-9A01C7B24D55}', 'AppMenuFolder', 260, NULL, 'RegStartShortcut')"
     Invoke-MsiSql "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``Condition``, ``KeyPath``) VALUES ('CmpDesktop', '{D1A10003-7A3D-4F29-8E91-9A01C7B24D55}', 'DesktopFolder', 260, NULL, 'RegDesktopShortcut')"

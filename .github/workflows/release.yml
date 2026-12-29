@@ -1,0 +1,199 @@
+name: Build & Release BladeControl (Windows x64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      signing_mode:
+        description: 'Signing backend (Auto detects Azure Trusted Signing / PFX secrets, or uses Ssecor self-signed)'
+        required: true
+        default: 'Auto'
+        type: choice
+        options:
+          - Auto
+          - DevSelfSigned
+          - TrustedSigning
+          - Pfx
+
+permissions:
+  contents: write
+  id-token: write
+
+env:
+  APP_VERSION: '1.1.0'
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout BladeControl
+        uses: actions/checkout@v4
+
+      - name: Resolve signing mode & release tag
+        id: meta
+        shell: powershell
+        env:
+          HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TRUSTED_SIGNING_ACCOUNT != '' }}
+          HAS_PFX: ${{ secrets.CODESIGN_PFX_BASE64 != '' }}
+          INPUT_MODE: ${{ inputs.signing_mode }}
+        run: |
+          $mode = $env:INPUT_MODE
+          if ([string]::IsNullOrWhiteSpace($mode) -or $mode -eq 'Auto') {
+            if ($env:HAS_AZURE -eq 'true') { $mode = 'TrustedSigning' }
+            elseif ($env:HAS_PFX -eq 'true') { $mode = 'Pfx' }
+            else { $mode = 'DevSelfSigned' }
+          }
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $env:GITHUB_REF_NAME
+          } else {
+            "v$($env:APP_VERSION)"
+          }
+          $ver = $tag.TrimStart('v')
+          "signing_mode=$mode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "release_tag=$tag"   | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver"       | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved Build -> Version=$ver | Tag=$tag | SigningMode=$mode"
+
+      - name: Static AV heuristic audit (0 hits required)
+        shell: powershell
+        run: |
+          $patterns = 'schtasks','cmd\.exe','powershell','WScript\.Shell','DownloadString','DownloadFile','WebClient','HttpClient','FromBase64String','Invoke-Expression','VirtualAlloc','WriteProcessMemory','CreateRemoteThread'
+          $files = Get-ChildItem -Path 'src','installer' -Include *.cs -Recurse
+          $hits = Select-String -Path $files.FullName -Pattern $patterns
+          if ($hits) {
+            $hits | Format-Table Filename,LineNumber,Line -AutoSize
+            throw "Static AV heuristic audit failed!"
+          }
+          Write-Host "Static AV heuristic audit passed: 0 hits across $($files.Count) source files."
+
+      # Path A: Local / Self-Signed Ssecor Build (default when no public CA secrets configured)
+      - name: Build, sign (Ssecor), scan & package BladeControl
+        if: steps.meta.outputs.signing_mode == 'DevSelfSigned'
+        shell: powershell
+        run: |
+          .\build.ps1 `
+            -Version "${{ steps.meta.outputs.version }}" `
+            -SignMode DevSelfSigned `
+            -PrepareDefenderKit `
+            -PackagePublicRelease `
+            -ReleaseBaseUrl "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.release_tag }}"
+
+      # Path B: Microsoft Azure Trusted Signing (Public SmartScreen Trust)
+      - name: Build unsigned BladeControl.exe (TrustedSigning prep)
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        shell: powershell
+        run: |
+          .\build.ps1 -Version "${{ steps.meta.outputs.version }}" -SignMode DevSelfSigned -SkipSigning
+
+      - name: Azure Login (OIDC for Azure Trusted Signing)
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign BladeControl.exe with Azure Trusted Signing
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        uses: azure/trusted-signing-action@v0.5.0
+        with:
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_TRUSTED_SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: BladeControl.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Rebuild MSI & Setup embedding CA-signed BladeControl.exe
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        shell: powershell
+        run: |
+          .\build.ps1 -Version "${{ steps.meta.outputs.version }}" -SkipAppCompile -SkipSigning
+
+      - name: Sign MSI & Setup with Azure Trusted Signing
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        uses: azure/trusted-signing-action@v0.5.0
+        with:
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_TRUSTED_SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: '*.msi,BladeControlSetup.exe'
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify trusted signatures, Defender scan & package public release
+        if: steps.meta.outputs.signing_mode == 'TrustedSigning'
+        shell: powershell
+        run: |
+          .\scripts\Prepare-DefenderSubmission.ps1 -Version "${{ steps.meta.outputs.version }}" -RequireTrustedSignature
+          .\scripts\Package-PublicRelease.ps1 -Version "${{ steps.meta.outputs.version }}" -ReleaseBaseUrl "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.release_tag }}"
+
+      # Path C: Commercial CA PFX Secret
+      - name: Build & sign with Commercial CA PFX
+        if: steps.meta.outputs.signing_mode == 'Pfx'
+        shell: powershell
+        env:
+          SIGN_PFX_B64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          SIGN_PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_B64))
+          try {
+            .\build.ps1 `
+              -Version "${{ steps.meta.outputs.version }}" `
+              -SignMode Pfx `
+              -PfxPath $pfxPath `
+              -PfxPassword $env:SIGN_PFX_PWD `
+              -PrepareDefenderKit `
+              -PackagePublicRelease `
+              -ReleaseBaseUrl "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.release_tag }}"
+          } finally {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Stage standalone BladeControl.exe & Defender kit into release folder
+        shell: powershell
+        run: |
+          Copy-Item "dist\BladeControl.exe" "dist\release\BladeControl.exe" -Force
+          Copy-Item "dist\BladeControl-${{ steps.meta.outputs.version }}-DefenderSubmission.zip" "dist\release\" -Force
+          Get-ChildItem "dist\release" | Format-Table Name, Length -AutoSize
+
+      - name: Upload GitHub Actions Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BladeControl-${{ steps.meta.outputs.release_tag }}-x64
+          path: dist/release/*
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: "BladeControl ${{ steps.meta.outputs.release_tag }} (Windows x64 — MSI + Portable)"
+          body: |
+            Native Windows x64 hardware control suite for Razer Blade laptops (2016–2026+) built cleanly on GitHub Actions (`windows-latest`, `.NET Framework 4.8`, `/warn:4` 0 warnings, 0 static AV heuristics, Defender-scanned).
+
+            ### Downloads
+            - **`BladeControl-${{ steps.meta.outputs.version }}-x64.msi`** *(Recommended)* — Standard per-user Windows Installer with clean Uninstall in Windows Settings.
+            - **`BladeControl-${{ steps.meta.outputs.version }}-Portable-x64.zip`** — Zero-install portable edition.
+            - **`BladeControl.exe`** — Standalone native x64 executable (~545 KB).
+            - **`BladeControlSetup.exe`** — Alternative GUI installer.
+            - **`BladeControl-${{ steps.meta.outputs.version }}-DefenderSubmission.zip`** — Microsoft Security Intelligence (WDSI) submission bundle.
+            - **`SHA256SUMS.txt`** — SHA-256 verification manifest.
+
+            **Signing Mode:** `${{ steps.meta.outputs.signing_mode }}`
+          files: |
+            dist/release/BladeControl-*-x64.msi
+            dist/release/BladeControl-*-Portable-x64.zip
+            dist/release/BladeControl.exe
+            dist/release/BladeControlSetup.exe
+            dist/release/BladeControl-*-DefenderSubmission.zip
+            dist/release/update-manifest.json
+            dist/release/SHA256SUMS.txt

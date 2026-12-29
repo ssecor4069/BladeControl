@@ -1,0 +1,6 @@
+{
+  "Endpoint": "https://eus.codesigning.azure.net/",
+  "CodeSigningAccountName": "YOUR-TRUSTED-SIGNING-ACCOUNT",
+  "CertificateProfileName": "YOUR-PUBLIC-TRUST-CERT-PROFILE",
+  "CorrelationId": "bladecontrol-release"
+}

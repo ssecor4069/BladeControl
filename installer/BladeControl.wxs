@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Optional WiX Toolset v4/v5 source for BladeControl x64 MSI.
+  Build with: wix build installer\BladeControl.wxs -arch x64 -o dist\BladeControl-1.1.0-x64.msi
+  (Or run installer\Build-BladeControlMsi.ps1 for zero-dependency native Windows MSI generation.)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="BladeControl"
+      Manufacturer="Ssecor"
+      Version="1.1.0"
+      UpgradeCode="B24C6E10-7A3D-4F29-8E91-9A01C7B24D55"
+      Scope="perUser"
+      Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="BladeControlIcon.exe" SourceFile="..\assets\BladeControl.ico" />
+    <Property Id="ARPPRODUCTICON" Value="BladeControlIcon.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/bladecontrol/bladecontrol" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLDIR" Name="BladeControl" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="BladeControl" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="MainFeature" Title="BladeControl" Level="1">
+      <ComponentGroupRef Id="AppComponents" />
+    </Feature>
+
+    <ComponentGroup Id="AppComponents" Directory="INSTALLDIR">
+      <Component Id="CmpAppExe" Guid="D1A10001-7A3D-4F29-8E91-9A01C7B24D55">
+        <RegistryValue Root="HKCU" Key="Software\BladeControl" Name="InstalledVersion" Type="string" Value="1.1.0" KeyPath="yes" />
+        <File Id="FileAppExe" Source="..\dist\BladeControl.exe" />
+        <File Id="FileAppIco" Source="..\assets\BladeControl.ico" />
+        <File Id="FileReadme" Source="..\README.md" />
+        <File Id="FileLicense" Source="..\LICENSE" />
+        <File Id="FileNotice" Source="..\NOTICE.md" />
+        <RemoveFolder Id="RmInstallDir" On="uninstall" />
+      </Component>
+
+      <Component Id="CmpStartMenu" Directory="AppMenuFolder" Guid="D1A10002-7A3D-4F29-8E91-9A01C7B24D55">
+        <RegistryValue Root="HKCU" Key="Software\BladeControl" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="ScStartMenu"
+                  Name="BladeControl"
+                  Description="BladeControl Hardware Control Suite"
+                  Target="[#FileAppExe]"
+                  WorkingDirectory="INSTALLDIR"
+                  Icon="BladeControlIcon.exe" />
+        <RemoveFolder Id="RmStartMenuDir" On="uninstall" />
+      </Component>
+
+      <Component Id="CmpDesktop" Directory="DesktopFolder" Guid="D1A10003-7A3D-4F29-8E91-9A01C7B24D55">
+        <RegistryValue Root="HKCU" Key="Software\BladeControl" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="ScDesktop"
+                  Name="BladeControl"
+                  Description="BladeControl Hardware Control Suite"
+                  Target="[#FileAppExe]"
+                  WorkingDirectory="INSTALLDIR"
+                  Icon="BladeControlIcon.exe" />
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

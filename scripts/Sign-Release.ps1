@@ -108,22 +108,42 @@ function Get-OrCreateDevCert {
     }
 
     Write-Host '[Sign] Generating local 2048-bit RSA SHA-256 Code-Signing Certificate (CN=Ssecor)...' -ForegroundColor Cyan
-    $rsa = [System.Security.Cryptography.RSA]::Create(2048)
-    $dn  = New-Object System.Security.Cryptography.X509Certificates.X500DistinguishedName $expectedSubject
-    $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest(
-        $dn, $rsa,
-        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
-        [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
-    $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false, $false, 0, $true)))
-    $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509KeyUsageExtension([System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature, $true)))
-    $oids = New-Object System.Security.Cryptography.OidCollection
-    $oids.Add((New-Object System.Security.Cryptography.Oid '1.3.6.1.5.5.7.3.3')) | Out-Null
-    $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension($oids, $true)))
+    $certReqType = [Type]::GetType('System.Security.Cryptography.X509Certificates.CertificateRequest, System.Security.Cryptography.X509Certificates', $false)
+    if ($null -ne $certReqType) {
+        $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+        $dn  = New-Object System.Security.Cryptography.X500DistinguishedName $expectedSubject
+        $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest(
+            $dn, $rsa,
+            [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+            [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false, $false, 0, $true)))
+        $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509KeyUsageExtension([System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature, $true)))
+        $oids = New-Object System.Security.Cryptography.OidCollection
+        $oids.Add((New-Object System.Security.Cryptography.Oid '1.3.6.1.5.5.7.3.3')) | Out-Null
+        $req.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension($oids, $true)))
+        $now = [DateTimeOffset]::UtcNow
+        $created = $req.CreateSelfSigned($now.AddMinutes(-5), $now.AddYears(5))
+        [System.IO.File]::WriteAllBytes($devPfx, $created.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $devPwd))
+        [System.IO.File]::WriteAllBytes($devCer, $created.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+        return New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($devPfx, $devPwd, $flags)
+    }
 
-    $now  = [DateTimeOffset]::UtcNow
-    $cert = $req.CreateSelfSigned($now.AddMinutes(-5), $now.AddYears(5))
-    [System.IO.File]::WriteAllBytes($devPfx, $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $devPwd))
-    [System.IO.File]::WriteAllBytes($devCer, $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+    $created = New-SelfSignedCertificate `
+        -Type CodeSigningCert `
+        -Subject $expectedSubject `
+        -KeyAlgorithm RSA `
+        -KeyLength 2048 `
+        -HashAlgorithm SHA256 `
+        -KeyExportPolicy Exportable `
+        -CertStoreLocation 'Cert:\CurrentUser\My' `
+        -NotBefore (Get-Date).AddMinutes(-5) `
+        -NotAfter (Get-Date).AddYears(5)
+    try {
+        [System.IO.File]::WriteAllBytes($devPfx, $created.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $devPwd))
+        [System.IO.File]::WriteAllBytes($devCer, $created.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+    } finally {
+        Remove-Item -Path ("Cert:\CurrentUser\My\" + $created.Thumbprint) -Force -ErrorAction SilentlyContinue
+    }
     return New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($devPfx, $devPwd, $flags)
 }
 

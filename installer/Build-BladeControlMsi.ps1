@@ -120,7 +120,7 @@ try {
         @('ARPNOMODIFY',            '1'),
         @('ARPNOREPAIR',            '1'),
         @('ARPPRODUCTICON',         'BladeControlIcon.exe'),
-        @('ARPURLINFOABOUT',        'https://github.com/bladecontrol/bladecontrol'),
+        @('ARPURLINFOABOUT',        'https://github.com/ssecor4069/BladeControl'),
         @('ARPCOMMENTS',            'Hardware Control Suite for Razer Blade & Compatible Windows Laptops'),
         @('SecureCustomProperties', 'OLDERVERSIONFOUND;NEWERVERSIONFOUND')
     )
